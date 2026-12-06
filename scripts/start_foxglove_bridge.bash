@@ -3,13 +3,15 @@
 # topics), listening on all interfaces at the default port 8765.
 #
 # On your laptop, open Foxglove Studio and connect to:
-#   ws://192.168.1.125:8765
+#   ws://<rpi-ip>:8765
+# (get the Pi's current IP with `hostname -I` — it's DHCP, can change).
 # No ROS2 install or DDS discovery needed on the laptop side.
 #
 # Requires: sudo apt-get install -y ros-jazzy-foxglove-bridge
 set -eo pipefail
 
-WS_DIR="/home/skywarriors/workspaces/BAP"
+# Override with WS_DIR=/path/to/BAP ./scripts/start_foxglove_bridge.bash
+WS_DIR="${WS_DIR:-/home/skywarriors/workspaces/BAP}"
 
 # ROS's setup.bash references unset variables internally, so -u can't be
 # active while sourcing it.
