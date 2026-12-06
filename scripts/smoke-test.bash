@@ -13,7 +13,8 @@ set -euo pipefail
 command -v herdr >/dev/null || { echo "herdr not found in PATH" >&2; exit 1; }
 command -v jq    >/dev/null || { echo "jq not found in PATH (needed to parse herdr's JSON output)" >&2; exit 1; }
 
-WS_DIR="/home/skywarriors/workspaces/BAP"
+# Override with WS_DIR=/path/to/BAP ./scripts/smoke-test.bash
+WS_DIR="${WS_DIR:-/home/skywarriors/workspaces/BAP}"
 ROS_SRC="source /opt/ros/jazzy/setup.bash && source ${WS_DIR}/install/setup.bash"
 
 AGENT_CMD="sudo MicroXRCEAgent serial --dev /dev/ttyAMA0 -b 921600"

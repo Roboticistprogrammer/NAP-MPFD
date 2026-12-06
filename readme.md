@@ -13,8 +13,8 @@ This repo consolidates what were previously two separate working repos:
   `scripts/`, `utility/`, `Docs/`). Its full bring-up narrative is kept
   below as **Appendix A** — **written when the compute board was a Jetson
   Orin Nano; the project has since moved to a Raspberry Pi 5** (see the
-  ⚠️ warning in [`Docs/setup.md`](Docs/setup.md)'s uXRCE-DDS section for
-  what's still unreconciled between the two).
+  "Verify on the Pi" checklist in [`Docs/setup.md`](Docs/setup.md)'s
+  uXRCE-DDS section for what's still unconfirmed on the Pi).
 - **`NAP-MPFD`** — thesis notes and the [`gripper/`](gripper/) subsystem
   (ArmBot data logger + new web GUI, moved here from that repo's
   `armbot_gripper_logger/` folder).
@@ -36,7 +36,7 @@ Raspberry Pi 5, SSH'd into from a laptop, talking to:
 | `src/` | ROS2 (Jazzy) colcon workspace — OpenVINS, `px4_msgs`, the PX4↔VIO bridge, camera bring-up |
 | `gripper/` | ArmBot firmware, data logger, and the web-based manual jog GUI |
 | `ml/` | Predictive-maintenance model work (scaffold only so far) |
-| `Docs/` | `setup.md` (command cheat sheet), plus this file's Appendix A |
+| `Docs/` | `setup.md` (command cheat sheet); the full bring-up narrative is this file's Appendix A |
 | `scripts/`, `utility/` | Bring-up/debug scripts, PX4's `mavlink_shell.py`, camera/IMU calibration ([`utility/calibration/README.md`](utility/calibration/README.md)) |
 
 ## Setup
@@ -278,8 +278,8 @@ drone_ws_dev/                     # git repo: Dronex-Delivery-Solutions/dronex_w
 > **Superseded by the BAP consolidation.** This section documents
 > `dronex_ws_dev`'s own git history, which is *not* carried into BAP — BAP
 > started with a fresh git history pointed at
-> `https://github.com/Roboticistprogrammer/NAP-MPFD.git` instead (not yet
-> pushed). Kept below for the record of how `dronex_ws_dev` itself was
+> `https://github.com/Roboticistprogrammer/NAP-MPFD.git` instead (now
+> pushed there). Kept below for the record of how `dronex_ws_dev` itself was
 > originally split off.
 
 `drone_ws_dev` is its own git repo, decoupled from `dronex_ws` (sim-heavy):
