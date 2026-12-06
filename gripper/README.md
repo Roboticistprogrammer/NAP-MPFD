@@ -5,11 +5,12 @@ Bench-top data logging and manual-control toolchain for the CODLAI ArmBot
 the predictive-maintenance / fault-diagnosis pipeline (see [`../ml/README.md`](../ml/README.md)
 for where this data eventually feeds).
 
-This is a **Tier-1 (open-loop) logger**: it records the *commanded* servo
-angle at each axis — derived from the control board's potentiometers —
-together with a derived grip state, timestamped and streamed over USB
-serial. It does not assume closed-loop position feedback, since the stock
-9 g servos on this kit are standard RC servos without a feedback line.
+It records the *commanded* servo angle at each axis (derived from the
+control board's potentiometers, or sent by the host in playback), a derived
+grip state and, with firmware v3, one **jaw force sensor per jaw** (FSR 402 /
+RP-C7.6 film, raw ADC counts), timestamped and streamed over USB serial at
+50 Hz. It does not assume closed-loop position feedback, since the stock 9 g
+servos on this kit are standard RC servos without a feedback line.
 
 ---
 
@@ -17,17 +18,23 @@ serial. It does not assume closed-loop position feedback, since the stock
 
 ```
 gripper/
+├── armbot_protocol.py         # Shared telemetry parser + FSR calibration fit (logger, GUI, tests)
 ├── firmware/
-│   ├── armbot_logger.ino          # Arduino sketch (upload via Arduino IDE / USB)
+│   ├── armbot_logger.ino          # Arduino sketch v3 (upload via Arduino IDE / arduino-cli)
 │   └── tools/
 │       └── identify_axes/
 │           └── identify_axes.ino # One-time hardware test, see §1 (already run)
 ├── logger/
-│   └── log_session.py        # Python host-side logger — dataset capture (pyserial)
+│   └── log_session.py        # Host-side logger: trials, teach/replay, FSR calibration (pyserial)
 ├── gui/
-│   └── app.py                # Local web GUI — manual angle jogging (Flask + pyserial)
-├── data/                      # Logged trial CSVs (Tier-1 dataset)
+│   └── app.py                # Local web GUI: angle jogging + live jaw-sensor bars (Flask + pyserial)
+├── tools/
+│   └── fake_armbot.py        # Virtual ArmBot on a pty: try everything without hardware
+├── tests/
+│   └── test_recording.py     # pytest: parser, trial files, calibration, end-to-end with the fake board
+├── data/                      # Logged trial CSVs + trials_index.csv
 ├── programs/                   # Taught/replayable motion programs
+├── calibration/                # fsr_calibration.csv (created by logger option 4)
 └── README.md
 ```
 
@@ -57,13 +64,36 @@ not a low/high split. `GRIPPER_CLOSE_TOL_DEG` / `GRIPPER_OPEN_MARGIN_DEG`
 are reasonable starting estimates — refine them if `grip_state` doesn't
 track a real grasp cleanly once you're running trials.
 
-**Tier 1 vs. Tier 2:** the values logged here are *commanded* angles, not
+**Tier 1 vs. Tier 2:** the angles logged here are *commanded* angles, not
 measured joint positions — the Nano only knows what angle it told the
-servo to reach, not what angle the joint actually achieved. This is
-sufficient for an initial normal-operation baseline. If you later add
-feedback-capable servos or an inline current sensor (e.g. ACS712) on the
-servo power rail, extend the schema below with the additional Tier 2
-columns rather than replacing it.
+servo to reach, not what angle the joint actually achieved. The jaw force
+sensors (firmware v3) are the first measured (Tier 2) signal. More sensors
+(e.g. an ACS712 servo-current sensor) are added the same way: read them in
+the firmware and append a column name to the `# columns:` header line; the
+host tools pick new columns up from that header without code changes
+(`fsr_*` columns are treated as jaw sensors, any other column is kept as is).
+
+### Jaw force sensors (firmware v3)
+
+One sensor per jaw pad, each in a voltage divider into a free analog pin:
+
+```
+5 V ── FSR / RP film ──┬── A0 (left jaw)  /  A5 (right jaw)
+                       │
+                     10 kΩ   (4.7–22 kΩ; pick so the 2–10 N grip lands mid-range)
+                       │
+                      GND
+```
+
+- Glue a small rubber puck over the sensor's active area so the object's
+  line contact presses on it evenly; route the tail away from the jaw pivot.
+- **Verify on the board** that A0 and A5 are broken out on the JSumo control
+  board (A4/A5 are also the I2C pins; A4 is a pot here, A5 is free). Change
+  `FSR_PINS` in the firmware if you use other pins, or set `NUM_FSR = 0` to
+  run without sensors.
+- Readings are raw counts 0–1023 (higher = more force, nonlinear). Calibrate
+  each sensor with known weights (logger option 4, §5a) before trusting
+  newtons; slip detection only needs the relative drop and works uncalibrated.
 
 ---
 
@@ -71,13 +101,17 @@ columns rather than replacing it.
 
 ### Arduino firmware
 
-1. Open `firmware/armbot_logger.ino` in the Arduino IDE.
+1. Open `firmware/armbot_logger.ino` in the Arduino IDE (or use
+   `arduino-cli compile -b arduino:avr:nano firmware/armbot_logger` after
+   copying the sketch into a folder of the same name, then `arduino-cli upload -p /dev/ttyUSB0 ...`).
 2. Select the correct board (Arduino Nano) and port.
-3. Verify pin/threshold constants as described above.
+3. Verify pin/threshold constants as described above (`FSR_PINS`, `NUM_FSR`).
 4. Upload via USB.
 5. Optional sanity check: open the Serial Monitor at 115200 baud — you
-   should see a `#`-prefixed header line, followed by continuous CSV
-   lines updating as you turn the potentiometers.
+   should see two `#`-prefixed header lines (`firmware v3.0` and the
+   `# columns:` list ending in `fsr_l_raw,fsr_r_raw`), followed by
+   continuous CSV lines updating as you turn the potentiometers or press
+   the jaw sensors. Typing `H` + Enter reprints the header.
 
 ### Python environment
 
@@ -92,6 +126,24 @@ python -m venv venv
 source venv/bin/activate      # Windows: venv\Scripts\activate
 pip install -r requirements.txt
 python3 logger/log_session.py --port /dev/ttyUSB0 --out data --programs programs
+```
+
+### Try it without hardware
+
+`tools/fake_armbot.py` creates a virtual serial port that speaks the v3
+protocol at 50 Hz and runs a scripted grasp (close, jaw force rises, lift,
+every third cycle the object slips and the force falls):
+
+```bash
+python3 tools/fake_armbot.py --link /tmp/armbot      # add --v2 to mimic the old firmware
+python3 logger/log_session.py --port /tmp/armbot     # or: python3 gui/app.py --port /tmp/armbot
+```
+
+### Tests
+
+```bash
+pip install pytest
+python3 -m pytest tests -q        # parser, trial files, calibration fit, end-to-end with the fake board
 ```
 
 ---
@@ -115,7 +167,8 @@ forwarding needed): `http://<rpi-ip>:5000`.
 
 The page mirrors the control board: one slider per axis (base, shoulder,
 elbow, gripper; the unused 5th slot is shown disabled, matching §1), live
-grip-state/mode readouts, and Record/Start button indicators. Sliders
+grip-state/mode readouts, Record/Start button indicators, the firmware
+version, and one live bar per jaw force sensor (raw counts, firmware v3). Sliders
 start out **disabled and mirroring the live potentiometer positions** —
 click **Enable Playback Control** to take over (this seeds the sliders
 from whatever the arm's current pose is, so control never jumps the arm),
@@ -141,22 +194,35 @@ On start, you'll get a menu:
 1) Manual trial (Enter to start/stop)
 2) Teach a new procedure (Start/Record buttons)
 3) Replay a saved procedure
-4) Quit
+4) Calibrate a jaw force sensor
+5) Quit
 ```
 
-**1) Manual trial** — the original flow: pick an object/scenario/condition
-label, press Enter to start capturing, jog the arm by hand, press Enter
-again to stop. Written straight to a per-trial CSV.
+On connect the logger asks the firmware for its header and prints the
+firmware version and the jaw-sensor columns it found (firmware v2 still
+works, without sensor columns).
 
-**2) Teach / 3) Replay** — see §5 below.
+**1) Manual trial** — pick the object, scenario and condition, enter the
+object's **weighed mass (g)** and the **grasp offset from the object's
+centre (mm)**, press Enter to start capturing, jog the arm by hand, press
+Enter again to stop. Then enter the **outcome** (`held`, `dropped`,
+`missed`, `aborted`) and optional notes. At every prompt, Enter reuses the
+previous trial's value, so a run of identical trials is mostly Enter.
 
-Trial output files are named automatically:
+**2) Teach / 3) Replay** — see §5 below. Replay asks the same questions.
+
+**4) Calibrate a jaw force sensor** — see §5a.
+
+Trial output files are named automatically, numbered after the highest
+existing trial number (an existing file is never overwritten):
 
 ```
 {condition_label}_{scenario_id}_{object_id}_trial{NN}.csv
 ```
 
-e.g. `normal_SC02_OBJ-C_trial07.csv`
+e.g. `normal_SC-02_OBJ-C_trial07.csv`. Each saved trial also appends one row
+to `data/trials_index.csv` (§6) and prints its sample count and rate; it
+warns if samples went missing (device-time gaps) or lines were malformed.
 
 ---
 
@@ -181,7 +247,19 @@ each object rather than re-jogging it by hand every trial:
 3. **Safety**: pressing **Record** on the board at any point during replay
    immediately aborts playback and returns the arm to manual (pot) control
    — a physical kill switch if the arm is about to do something unwanted.
-   The partial run up to that point is still saved.
+   The partial run up to that point is still saved, with outcome
+   defaulting to `aborted`.
+
+## 5a. Jaw force sensor calibration
+
+Menu option 4. Pick the sensor (`fsr_l_raw` or `fsr_r_raw`), then for each
+known weight: rest it on the sensor through the rubber puck, press Enter,
+and the logger averages the raw reading for a few seconds. Start with 0 g
+(unloaded), then e.g. 50, 100, 200, 500, 1000 g; an empty weight ends the
+sensor. Points are appended to `calibration/fsr_calibration.csv`, and a
+power-law fit `force_N = a · raw^b` is printed after each point.
+`armbot_protocol.FsrCalibration(path).fit("fsr_l_raw").force_n(raw)`
+converts logged counts to newtons later.
 
 ---
 
@@ -193,15 +271,32 @@ without needing to pivot a long-format log):
 
 | Column | Description |
 |---|---|
-| `host_timestamp` | PC-side wall-clock time (ISO 8601, ms resolution) at receipt |
-| `device_t_us` | Arduino `micros()` value at the time of sampling (monotonic, wraps ~every 70 min — keep trials well under that) |
-| `trial_id` | Auto-incrementing ID, unique per trial |
+| `host_timestamp` | Host wall-clock time (ISO 8601, ms resolution) at receipt |
+| `host_t_unix` | The same time as Unix seconds — use it to align with PX4 ULogs / ROS bags recorded on the same RPi5 |
+| `device_t_us` | Arduino `micros()` value at the time of sampling (monotonic, wraps ~every 71 min; the logger's gap check handles the wrap) |
+| `trial_id` | `T` + the trial number in the file name, unique per trial |
 | `object_id` | See object reference table below |
 | `scenario_id` | See scenario reference table below |
 | `condition_label` | `normal` by default; fault-condition sessions get a `fault_*` label |
+| `object_mass_g` | Weighed mass of the object (g), entered per trial |
+| `grasp_offset_mm` | Grasp position from the object's centre along its axis (mm), entered per trial |
 | `base_deg`, `shoulder_deg`, `elbow_deg`, `gripper_deg`, `unused_deg` | Commanded angle per axis (degrees). `unused_deg` has no physical meaning — see §1 |
 | `grip_state` | `open` / `closing` / `closed` / `opening` / `holding`, derived from the gripper axis |
-| `notes` | Empty by default; fill in manually post-hoc (e.g. "object slipped at ~2.1s") |
+| `mode`, `record_btn`, `start_btn` | Firmware mode (`M` manual / `P` playback) and board button states (1 = pressed) |
+| `fsr_l_raw`, `fsr_r_raw` | Jaw force sensors, raw ADC counts 0–1023 (firmware v3; absent with v2) |
+| `outcome` | `held` / `dropped` / `missed` / `aborted`, entered after the trial (same on every row) |
+| `notes` | Free text entered after the trial, on the first row only |
+
+**Older files.** The four trials in `data/` from 2026-08-04 predate this
+schema: their axis columns are named `axis1_deg` … `axis5_deg` (same order
+as base … unused) and they have no `host_t_unix`, mass, offset, mode/button,
+sensor or outcome columns.
+
+**`data/trials_index.csv`** — one row per saved trial: file, trial_id, start
+time, duration, sample count, rate, dropped samples, skipped lines, the
+labels above, peak `fsr_l_raw` / `fsr_r_raw`, firmware version, workflow
+(`manual` / `replay`), replayed program and notes. Use it to check a session
+at a glance and as the trial table for the ML pipeline.
 
 `programs/<name>.csv` (from Teach, §5) uses a different, simpler schema:
 `t_ms` (time relative to the taught start pose) + the same axis columns +
@@ -219,6 +314,8 @@ without needing to pivot a long-format log):
 | OBJ-D | Compliant object (foam/sponge) | ~30–50 g | Deformable grasp |
 | OBJ-E | Smooth/slippery item (plastic bottle) | ~50–80 g | Low-friction surface, slip risk |
 | OBJ-F | Fragile/light item (paper cup) | ~5–10 g | Over-grip sensitivity |
+| CYL-100 / CYL-125 / CYL-150 | Printed 50 × 120 mm cylinder, centred ballast | 100 / 125 / 150 g | Grasp-outcome test matched to the simulator (CYL-150 = sim cylinder); grasp at 0, 15, 30 mm offset |
+| E-EMPTY | Nothing in the gripper | 0 g | Control: sensor baseline, false-alarm check |
 
 ## 8. Scenario Reference
 
@@ -237,8 +334,8 @@ scenarios, distinguished by `condition_label`.
 
 ## 9. Known Limitations & Next Steps
 
-- **No closed-loop feedback**: `*_deg` columns are commanded, not
-  measured, positions. A failed grasp despite a "correct" command is
+- **No closed-loop joint feedback**: `*_deg` columns are commanded, not
+  measured, positions (the jaw force sensors are the only measured signal). A failed grasp despite a "correct" command is
   itself a candidate fault signature, not a logging error.
 - **Manual (Teach) trials still depend on the operator**: replayed trials
   reproduce the taught motion exactly, but the original teach demo's
