@@ -128,6 +128,11 @@
     font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em;
     background: #332f1f; color: var(--text);
   }
+  .fsr { display: grid; gap: 8px; margin: 4px auto 16px; max-width: 520px; }
+  .fsr-row { display: grid; grid-template-columns: 5.5em 1fr 4em; gap: 10px; align-items: center; font-size: 0.85rem; color: var(--text-dim); }
+  .fsr-track { height: 12px; border-radius: 6px; background: #17170f; border: 1px solid #332f1f; overflow: hidden; }
+  .fsr-fill { height: 100%; width: 0; background: var(--amber); transition: width 0.15s linear; }
+  .fsr-val { text-align: right; font-variant-numeric: tabular-nums; color: var(--text); }
   .notice {
     text-align: center; color: var(--amber); font-size: 0.85rem; min-height: 1.2em; margin-top: 10px;
   }
@@ -155,6 +160,8 @@
     {% endfor %}
   </div>
 
+  <div class="fsr" id="fsr" hidden></div>
+
   <div class="controls">
     <button class="primary" id="btn-enable">Enable Playback Control</button>
     <button class="danger" id="btn-release" disabled>Release to Manual (Pots)</button>
@@ -165,6 +172,7 @@
     <span>Grip: <span class="grip-badge" id="grip-badge">unknown</span></span>
     <span class="led-row">Record <span class="led" id="led-record"></span></span>
     <span class="led-row">Start <span class="led" id="led-start"></span></span>
+    <span>Firmware: <span id="fw-text">unknown</span></span>
   </div>
 
   <div class="notice" id="notice"></div>
@@ -216,6 +224,8 @@ function applyTelemetry(state) {
   gripBadge.textContent = state.grip_state;
   ledRecord.className = 'led' + (state.record_btn ? ' on record' : '');
   ledStart.className = 'led' + (state.start_btn ? ' on start' : '');
+  document.getElementById('fw-text').textContent = state.firmware || 'unknown';
+  renderFsr(state.fsr || {});
 
   btnEnable.disabled = !state.connected || controlEnabled;
   btnRelease.disabled = !state.connected || !controlEnabled;
@@ -227,6 +237,28 @@ function applyTelemetry(state) {
       sliders[i].value = deg;
       values[i].textContent = deg + '°';
     });
+  }
+}
+
+// Jaw force sensors: raw 10-bit ADC counts, one bar per sensor (firmware v3+).
+const fsrBox = document.getElementById('fsr');
+function renderFsr(fsr) {
+  const names = Object.keys(fsr);
+  fsrBox.hidden = names.length === 0;
+  if (fsrBox.childElementCount !== names.length) {
+    fsrBox.replaceChildren(...names.map(n => {
+      const row = document.createElement('div'); row.className = 'fsr-row';
+      const lab = document.createElement('span'); lab.textContent = n.replace('_raw', '').replace('fsr_', 'Jaw ').replace(' l', ' left').replace(' r', ' right');
+      const trk = document.createElement('div'); trk.className = 'fsr-track';
+      const fill = document.createElement('div'); fill.className = 'fsr-fill'; trk.appendChild(fill);
+      const val = document.createElement('span'); val.className = 'fsr-val';
+      row.append(lab, trk, val); row.dataset.name = n; return row;
+    }));
+  }
+  for (const row of fsrBox.children) {
+    const v = fsr[row.dataset.name] ?? 0;
+    row.querySelector('.fsr-fill').style.width = (100 * v / 1023).toFixed(1) + '%';
+    row.querySelector('.fsr-val').textContent = v;
   }
 }
 

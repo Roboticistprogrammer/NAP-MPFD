@@ -32,13 +32,13 @@ import argparse
 import sys
 import threading
 import time
+from pathlib import Path
 
 import serial
 from flask import Flask, jsonify, render_template, request
 
-AXIS_NAMES = ["base", "shoulder", "elbow", "gripper", "unused"]
-GRIPPER_AXIS = 3
-EXPECTED_FIELDS = 1 + len(AXIS_NAMES) + 1 + 1 + 1 + 1  # t_us + axes + grip_state + mode + record + start
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from armbot_protocol import AXIS_NAMES, GRIPPER_AXIS, TelemetryParser, request_header  # noqa: E402
 
 app = Flask(__name__)
 
@@ -50,28 +50,13 @@ state = {
     "mode": "M",
     "record_btn": False,
     "start_btn": False,
+    "fsr": {},                 # jaw sensors, raw ADC counts (firmware v3+)
+    "firmware": "unknown",
     "last_update": 0.0,
 }
 
 ser: serial.Serial = None
 ser_lock = threading.Lock()
-
-
-def parse_telemetry_line(line: str):
-    parts = line.split(",")
-    if len(parts) != EXPECTED_FIELDS:
-        return None
-    try:
-        angles = [int(p) for p in parts[1:1 + len(AXIS_NAMES)]]
-    except ValueError:
-        return None
-    return {
-        "angles": angles,
-        "grip_state": parts[1 + len(AXIS_NAMES)],
-        "mode": parts[2 + len(AXIS_NAMES)],
-        "record_btn": parts[3 + len(AXIS_NAMES)] == "1",
-        "start_btn": parts[4 + len(AXIS_NAMES)] == "1",
-    }
 
 
 def serial_reader_loop(port: str, baud: int):
@@ -83,15 +68,19 @@ def serial_reader_loop(port: str, baud: int):
             with state_lock:
                 state["connected"] = True
             print(f"Connected to {port} @ {baud} baud.")
+            parser = TelemetryParser()          # column list comes from the firmware header
+            request_header(ser, parser)
+            with state_lock:
+                state["firmware"] = parser.firmware_version
             while True:
-                raw = ser.readline().decode("utf-8", errors="replace").strip()
-                if not raw or raw.startswith("#"):
-                    continue
-                parsed = parse_telemetry_line(raw)
-                if parsed is None:
+                raw = ser.readline().decode("utf-8", errors="replace")
+                s = parser.feed(raw)
+                if s is None:
                     continue
                 with state_lock:
-                    state.update(parsed)
+                    state.update(angles=s.angles, grip_state=s.grip_state, mode=s.mode,
+                                 record_btn=s.record_btn, start_btn=s.start_btn, fsr=s.fsr,
+                                 firmware=parser.firmware_version)
                     state["last_update"] = time.time()
         except serial.SerialException as exc:
             with state_lock:
