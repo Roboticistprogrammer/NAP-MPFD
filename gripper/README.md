@@ -222,9 +222,21 @@ without needing to pivot a long-format log):
 
 ## 8. Scenario Reference
 
+Same IDs and definitions as the simulation repo (`Scenarios.md` and
+`px4_gripper_missions/config/scenarios/sc01–sc05.yaml`), so hardware and
+simulated trials share one scenario list.
+
 | ID | Scenario | Description |
 |---|---|---|
-| SC-01 | Repeated-cycle endurance | Same object, N consecutive grasp cycles |
+| SC-01 | Static grasp-and-hold | Arm stationary, close on object, hold N seconds, release |
+| SC-02 | Full grasp-lift-hold-release cycle | Approach → grasp → lift → hold → lower → release |
+| SC-03 | Repeated-cycle endurance | Same object, N consecutive grasp cycles — useful later for degradation-trend data |
+| SC-04 | Variable approach orientation | Object rotated/offset between trials, same grasp target |
+| SC-05 | Graduated payload sweep | Same grasp motion across OBJ-A → OBJ-C in ascending weight order, single session |
+
+> **Note:** this table used to list SC-01 as "Repeated-cycle endurance"
+> (now SC-03). The `normal_SC-01_*` trials in `data/` (recorded
+> 2026-08-04) were labelled under that older definition.
 
 
 All scenarios above are intended as **normal-condition** baselines for
