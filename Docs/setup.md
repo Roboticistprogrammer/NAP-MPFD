@@ -35,15 +35,16 @@ Expect a clean **30 Hz** on both, std dev well under 1ms. Topics land flat under
 
 ## MAVLink (Pixhawk 6C, GCS/laptop link — via USB)
 
-Already running as a systemd service, nothing to start manually:
+Runs as a systemd service, nothing to start manually (set up and confirmed on the
+Jetson; still to confirm on the Pi — see [Verify on the Pi](#verify-on-the-pi-rpi5-telem2)):
 
 ```bash
 systemctl status mavlink-router.service
 sudo systemctl restart mavlink-router.service   # if it ever needs a kick
 ```
 
-From your laptop's QGroundControl: **UDP** to `<jetson-ip>:14550`, or **TCP** to
-`<jetson-ip>:5760`. Get the Jetson's current IP (it's DHCP, can change):
+From your laptop's QGroundControl: **UDP** to `<rpi-ip>:14550`, or **TCP** to
+`<rpi-ip>:5760`. Get the Pi's current IP (it's DHCP, can change):
 
 ```bash
 hostname -I
@@ -51,16 +52,15 @@ hostname -I
 
 ## uXRCE-DDS Agent (Pixhawk 6C, VIO link — via TELEM2)
 
-> ⚠️ **Unreconciled since the Jetson → RPi5 move**: this section's device path
-> (`/dev/ttyTHS1`) and the `nvgetty` gotcha below are both Jetson-specific.
-> `scripts/smoke-test.bash` uses `/dev/ttyAMA0` for the current RPi5 setup —
-> confirm the right device/gotchas for TELEM2 on the RPi5 and update this
-> section accordingly.
+Pixhawk TELEM2 is wired to the Raspberry Pi 5's UART, `/dev/ttyAMA0`, at 921600 baud
+(the same command `scripts/smoke-test.bash` runs). On the Jetson this was
+`/dev/ttyTHS1` — see Appendix A in [`readme.md`](../readme.md). The Pi side is not
+confirmed yet: see [Verify on the Pi](#verify-on-the-pi-rpi5-telem2) below.
 
-Start (Jetson-era, needs RPi5 confirmation — see warning above):
+Start:
 
 ```bash
-sudo MicroXRCEAgent serial --dev /dev/ttyTHS1 -b 921600
+sudo MicroXRCEAgent serial --dev /dev/ttyAMA0 -b 921600
 ```
 
 Stop:
@@ -100,9 +100,38 @@ different):
 | `MAV_1_CONFIG` | `0` | disabled (no radio on TELEM1) |
 | `MAV_2_CONFIG` | `0` | disabled (TELEM2 is DDS, not MAVLink) |
 
+### Verify on the Pi (RPi5 TELEM2)
+
+> ⚠️ **Not yet confirmed on the RPi5.** The link was debugged on the Jetson
+> (Appendix A §4.3); these Pi-side points have not been checked and are
+> written down as things to confirm, not as fact. Tick them off and update
+> this section once done.
+
+- [ ] `/dev/ttyAMA0` is the UART actually wired to TELEM2 (the 40-pin header's
+      GPIO14/15 UART, not another of the Pi 5's UARTs). Check with
+      `ls -l /dev/ttyAMA* /dev/serial*`.
+- [ ] That UART is enabled in `/boot/firmware/config.txt` (e.g. `enable_uart=1`
+      and/or a `dtparam=uart0=on` style overlay — confirm which one the Pi 5
+      needs).
+- [ ] No serial login console on that UART — the Pi's equivalent of the Jetson's
+      `nvgetty` problem. Check `raspi-config` → Interface Options → Serial Port
+      (login shell: No, hardware: Yes), that `/boot/firmware/cmdline.txt` has no
+      `console=serial0`/`console=ttyAMA0`, and that
+      `systemctl is-active serial-getty@ttyAMA0.service` says `inactive`.
+- [ ] Wiring: TELEM2 TX → Pi RX, TELEM2 RX → Pi TX, GND → GND (the pin order
+      was backwards once on the Jetson). A jumper loopback across the Pi's
+      TX/RX pins proves the Pi side on its own, as was done on the Jetson.
+- [ ] 921600 baud is reliable on this UART; if not, lower `SER_TEL2_BAUD` and
+      the Agent's `-b` together.
+- [ ] `mavlink-router.service` is installed and running on the Pi (UDP 14550 /
+      TCP 5760) — the param and shell snippets below connect through it.
+- [ ] `SYS_USB_AUTO`: Appendix A §4.3 set it to `0` to keep the DDS session up,
+      which also turns off MAVLink over USB (and so the mavlink-router path).
+      Confirm the FC's current value and which of the two links you need.
+
 ## PX4 param read/set over MAVLink (no QGroundControl needed)
 
-Useful for checking/fixing config from the Jetson directly. **Gotcha:** MAVLink's
+Useful for checking/fixing config from the Pi directly. **Gotcha:** MAVLink's
 `PARAM_SET`/`PARAM_VALUE` carry INT32 params bit-reinterpreted as float32, not as a plain
 float cast — the helpers below handle that correctly; don't skip it if writing your own.
 
@@ -184,8 +213,9 @@ for line in full.splitlines():
 
 - **TELEM port ≠ obvious `ttyS` number.** Don't assume — confirm via `dmesg` (above) every
   time you're unsure which physical connector maps to which NuttX device on this board.
-- **`nvgetty`** (Jetson's serial-console service) can claim a header UART by default. Check:
-  `systemctl is-active nvgetty.service` — should be `inactive`.
+- **A serial login console can claim the companion computer's UART.** On the Jetson this
+  was `nvgetty` (found and disabled, Appendix A §4.3). On the Pi, check the
+  [Verify on the Pi](#verify-on-the-pi-rpi5-telem2) list above.
 - **A momentary successful `MicroXRCEAgent` session doesn't mean the physical connection is
   reliable.** Loose jumper wires can connect just long enough to establish a session and then
   drop. If it worked once and now doesn't, physically re-check the connector before assuming

@@ -13,8 +13,8 @@ This repo consolidates what were previously two separate working repos:
   `scripts/`, `utility/`, `Docs/`). Its full bring-up narrative is kept
   below as **Appendix A** — **written when the compute board was a Jetson
   Orin Nano; the project has since moved to a Raspberry Pi 5** (see the
-  ⚠️ warning in [`Docs/setup.md`](Docs/setup.md)'s uXRCE-DDS section for
-  what's still unreconciled between the two).
+  "Verify on the Pi" checklist in [`Docs/setup.md`](Docs/setup.md)'s
+  uXRCE-DDS section for what's still unconfirmed on the Pi).
 - **`NAP-MPFD`** — thesis notes and the [`gripper/`](gripper/) subsystem
   (ArmBot data logger + new web GUI, moved here from that repo's
   `armbot_gripper_logger/` folder).
