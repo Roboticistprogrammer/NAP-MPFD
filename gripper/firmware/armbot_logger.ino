@@ -21,6 +21,20 @@
   new object. Host switches modes with a single-character command line:
   "M" -> manual, "P" -> playback.
 
+  Jaw force sensors (v3)
+  ----------------------
+  One force-sensing resistor (FSR 402 / RP-C7.6 film) per jaw pad, each in a
+  voltage divider: sensor from 5 V to the analog pin, FSR_PULLDOWN_OHMS from the
+  pin to GND. Streamed as raw 10-bit counts (fsr_l_raw, fsr_r_raw, 0..1023,
+  higher = more force), averaged over FSR_OVERSAMPLE reads. Convert to newtons
+  on the host with the calibration from log_session.py (menu option 4).
+  A0 / A5 are the Nano analog pins not used by the pots or buttons: VERIFY that
+  the JSumo control board breaks them out (A4/A5 are also the I2C pins; A4 is a
+  pot here, A5 is free). Set NUM_FSR = 0 to stream without sensors.
+
+  Host commands (one line each): "M" manual, "P" playback, "H" reprint the
+  header lines, "a1,a2,a3,a4,a5" setpoint (playback only).
+
   Buttons (see Armbot_control_board.jpeg silkscreen)
   ----------------------------------------------------
   RECORD_BUTTON_PIN (D13) and START_BUTTON_PIN (A1) are read every loop and
@@ -75,6 +89,13 @@ const int GRIPPER_CLOSE_TOL_DEG    = 12;  // within this of center = "closed"
 const int GRIPPER_OPEN_MARGIN_DEG  = 25;  // within this of either extreme (0/180) = "open"
 const int GRIP_HYSTERESIS_DEG      = 2;   // ignore jitter smaller than this
 
+// Jaw force sensors (see header comment). Left jaw first.
+const uint8_t NUM_FSR = 2;
+const uint8_t FSR_PINS[2] = {A0, A5};
+const char* FSR_NAMES[2] = {"fsr_l_raw", "fsr_r_raw"};
+const uint8_t FSR_OVERSAMPLE = 4;          // reads averaged per sample (~0.1 ms each)
+// const long FSR_PULLDOWN_OHMS = 10000;   // documentation only: 4.7-22 kOhm for a 2-10 N grip
+
 const unsigned long SAMPLE_INTERVAL_MS = 20; // 50 Hz
 const long BAUD_RATE = 115200;
 // -------------------------------------------------------------
@@ -95,6 +116,31 @@ unsigned long lastRecordChangeMs = 0, lastStartChangeMs = 0;
 // Incoming serial command buffer.
 char cmdBuf[32];
 uint8_t cmdLen = 0;
+
+int readFsr(uint8_t pin) {
+  analogRead(pin);                          // discard: the ADC mux just switched from a pot
+  long sum = 0;
+  for (uint8_t k = 0; k < FSR_OVERSAMPLE; k++) sum += analogRead(pin);
+  return (int)(sum / FSR_OVERSAMPLE);
+}
+
+// Lines starting with '#' are treated as comments/headers by the host tools,
+// which take the column list from the "# columns:" line.
+void printHeader() {
+  Serial.println("# ArmBot Gripper Logger firmware v3.0");
+  Serial.print("# columns: device_t_us");
+  for (uint8_t i = 0; i < NUM_AXES; i++) {
+    Serial.print(',');
+    Serial.print(AXIS_NAMES[i]);
+    Serial.print("_deg");
+  }
+  Serial.print(",grip_state,mode,record_btn,start_btn");
+  for (uint8_t j = 0; j < NUM_FSR; j++) {
+    Serial.print(',');
+    Serial.print(FSR_NAMES[j]);
+  }
+  Serial.println();
+}
 
 bool updateDebounced(bool rawState, bool &lastRawState, bool &debouncedState,
                       unsigned long &lastChangeMs) {
@@ -142,6 +188,8 @@ void handleCommandLine(char* line) {
     mode = MODE_MANUAL;
   } else if (line[0] == 'P' && line[1] == '\0') {
     mode = MODE_PLAYBACK;
+  } else if (line[0] == 'H' && line[1] == '\0') {
+    printHeader();
   } else if (mode == MODE_PLAYBACK) {
     applySetpointLine(line);
   }
@@ -180,16 +228,9 @@ void setup() {
     servos[i].write(angles[i]);
   }
 
-  // Lines starting with '#' are treated as comments/headers by
-  // log_session.py and are not written into the CSV data.
-  Serial.println("# ArmBot Gripper Logger firmware v2.0");
-  Serial.print("# columns: device_t_us");
-  for (uint8_t i = 0; i < NUM_AXES; i++) {
-    Serial.print(',');
-    Serial.print(AXIS_NAMES[i]);
-    Serial.print("_deg");
-  }
-  Serial.println(",grip_state,mode,record_btn,start_btn");
+  for (uint8_t j = 0; j < NUM_FSR; j++) pinMode(FSR_PINS[j], INPUT);
+
+  printHeader();
 }
 
 void loop() {
@@ -241,5 +282,10 @@ void loop() {
   Serial.print(',');
   Serial.print(debouncedRecordState ? 1 : 0);
   Serial.print(',');
-  Serial.println(debouncedStartState ? 1 : 0);
+  Serial.print(debouncedStartState ? 1 : 0);
+  for (uint8_t j = 0; j < NUM_FSR; j++) {
+    Serial.print(',');
+    Serial.print(readFsr(FSR_PINS[j]));
+  }
+  Serial.println();
 }
