@@ -54,19 +54,22 @@ hostname -I
 
 Pixhawk TELEM2 is wired to the Raspberry Pi 5's UART, `/dev/ttyAMA0`, at 921600 baud
 (the same command `scripts/smoke-test.bash` runs). On the Jetson this was
-`/dev/ttyTHS1` — see Appendix A in [`readme.md`](../readme.md). The Pi side is not
-confirmed yet: see [Verify on the Pi](#verify-on-the-pi-rpi5-telem2) below.
+`/dev/ttyTHS1` — see Appendix A in [`readme.md`](../readme.md).
+
+Confirmed on the RPi5 (2026-12-25): no `sudo` is needed because `skywarriors` is in `dialout`.
+With the Agent up, 49–51 `/fmu/*` topics appear and `sensor_combined` runs at ~100 Hz. See
+[Verify on the Pi](#verify-on-the-pi-rpi5-telem2) for what is and isn't confirmed yet.
 
 Start:
 
 ```bash
-sudo MicroXRCEAgent serial --dev /dev/ttyAMA0 -b 921600
+MicroXRCEAgent serial --dev /dev/ttyAMA0 -b 921600
 ```
 
 Stop:
 
 ```bash
-sudo pkill -f MicroXRCEAgent
+pkill -f MicroXRCEAgent
 ```
 
 Once a session is up, check for PX4 topics on the ROS2 side:
@@ -97,37 +100,44 @@ different):
 |---|---|---|
 | `UXRCE_DDS_CFG` | `102` | TELEM2 |
 | `SER_TEL2_BAUD` | `921600` | matches the Agent's `-b` above |
-| `MAV_1_CONFIG` | `0` | disabled (no radio on TELEM1) |
-| `MAV_2_CONFIG` | `0` | disabled (TELEM2 is DDS, not MAVLink) |
+| `MAV_0_CONFIG` | `101` | MAVLink on TELEM1 (telemetry radio to laptop QGC) |
+| `SER_TEL1_BAUD` | `57600` | radio baud |
+| `MAV_1_CONFIG` | `0` | disabled |
+| `SYS_USB_AUTO` | `2` | MAVLink always on USB (was `0`, which made USB completely silent) |
+
+**Reconnect behaviour:** after a Pixhawk reboot the PX4 client re-establishes the session with
+an already-running Agent within ~10 s (seen twice on 2026-12-25). The case that needed an FMU
+power-cycle was the *Agent* being stopped/restarted while PX4 stayed up.
 
 ### Verify on the Pi (RPi5 TELEM2)
 
-> ⚠️ **Not yet confirmed on the RPi5.** The link was debugged on the Jetson
-> (Appendix A §4.3); these Pi-side points have not been checked and are
-> written down as things to confirm, not as fact. Tick them off and update
-> this section once done.
+> Status as of 2026-12-27. Ticked items were confirmed on the RPi5. Unticked
+> items are still to check.
 
-- [ ] `/dev/ttyAMA0` is the UART actually wired to TELEM2 (the 40-pin header's
+- [x] `/dev/ttyAMA0` is the UART actually wired to TELEM2 (the 40-pin header's
       GPIO14/15 UART, not another of the Pi 5's UARTs). Check with
       `ls -l /dev/ttyAMA* /dev/serial*`.
-- [ ] That UART is enabled in `/boot/firmware/config.txt` (e.g. `enable_uart=1`
-      and/or a `dtparam=uart0=on` style overlay — confirm which one the Pi 5
-      needs).
+- [x] That UART is enabled in `/boot/firmware/config.txt`: `enable_uart=1` plus
+      `dtoverlay=uart0`.
 - [ ] No serial login console on that UART — the Pi's equivalent of the Jetson's
       `nvgetty` problem. Check `raspi-config` → Interface Options → Serial Port
       (login shell: No, hardware: Yes), that `/boot/firmware/cmdline.txt` has no
       `console=serial0`/`console=ttyAMA0`, and that
       `systemctl is-active serial-getty@ttyAMA0.service` says `inactive`.
-- [ ] Wiring: TELEM2 TX → Pi RX, TELEM2 RX → Pi TX, GND → GND (the pin order
+- [x] Wiring: TELEM2 TX → Pi RX, TELEM2 RX → Pi TX, GND → GND (the pin order
       was backwards once on the Jetson). A jumper loopback across the Pi's
       TX/RX pins proves the Pi side on its own, as was done on the Jetson.
-- [ ] 921600 baud is reliable on this UART; if not, lower `SER_TEL2_BAUD` and
-      the Agent's `-b` together.
+      On 2026-12-27 the Pi TX → Pixhawk RX wire was the fault: PX4 received 0 B/s
+      while Pixhawk → Pi worked, and the session dropped twice. Rewiring fixed it.
+- [x] 921600 baud is reliable on this UART: 100 Hz `sensor_combined`, max gap ~46 ms
+      over 15+ min under full VIO load (2026-12-27).
 - [ ] `mavlink-router.service` is installed and running on the Pi (UDP 14550 /
       TCP 5760) — the param and shell snippets below connect through it.
-- [ ] `SYS_USB_AUTO`: Appendix A §4.3 set it to `0` to keep the DDS session up,
-      which also turns off MAVLink over USB (and so the mavlink-router path).
-      Confirm the FC's current value and which of the two links you need.
+      As of 2026-12-27 its unit fails on a dependency and it points at
+      `/dev/ttyACM0`. Either fix it or disable it (`sudo systemctl disable --now
+      mavlink-router`); the laptop reaches PX4 over the TELEM1 radio instead.
+- [x] `SYS_USB_AUTO` is now `2` (MAVLink always on USB). The DDS session on TELEM2
+      stays up with it, so the old `0` setting (Appendix A §4.3) is no longer needed.
 
 ## PX4 param read/set over MAVLink (no QGroundControl needed)
 

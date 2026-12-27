@@ -1,0 +1,9 @@
+# Pixhawk 6C IMU (selected: ICM-42688-P) via /fmu/out/sensor_combined -> vio_px4_bridge -> /d435i/imu
+# PROVISIONAL: datasheet noise densities x10 (vibration/temperature margin), random walks
+# are typical MEMS values. Replace with Allan-variance results (multi-hour static log).
+rostopic: /d435i/imu
+update_rate: 100.0                     # [Hz]
+accelerometer_noise_density: 6.9e-03   # [m/s^2/sqrt(Hz)]  (datasheet 70 ug/sqrt(Hz))
+accelerometer_random_walk: 1.0e-03     # [m/s^3/sqrt(Hz)]
+gyroscope_noise_density: 4.9e-04       # [rad/s/sqrt(Hz)]  (datasheet 0.0028 dps/sqrt(Hz))
+gyroscope_random_walk: 4.0e-05         # [rad/s^2/sqrt(Hz)]

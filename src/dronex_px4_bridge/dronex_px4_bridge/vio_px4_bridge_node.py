@@ -83,6 +83,9 @@ class VioPx4Bridge(Node):
             VehicleOdometry, '/fmu/in/vehicle_visual_odometry', PX4_QOS
         )
         self.create_subscription(Odometry, '/ov_msckf/odomimu', self._on_vio_odom, 10)
+        self._reset_counter = 0
+        self._last_odom = None  # (timestamp_sample [s], NED position) of the previous VIO sample
+        self._diverged = False
 
         self.get_logger().info(
             'vio_px4_bridge up: /fmu/out/sensor_combined -> /d435i/imu, '
@@ -123,9 +126,13 @@ class VioPx4Bridge(Node):
         q = msg.pose.pose.orientation
         out.q[0], out.q[1], out.q[2], out.q[3] = _enu_orientation_to_ned(q.x, q.y, q.z, q.w)
 
-        out.velocity_frame = VehicleOdometry.VELOCITY_FRAME_NED
+        # OpenVINS publishes odomimu's linear velocity in the IMU (child "imu") frame, not the
+        # world frame: Propagator::fast_state_propagate sets it to R_GtoI * v_IinG ("local frame
+        # v_iini"). Since the IMU fed to OpenVINS is PX4's native FRD body frame, that velocity
+        # is already body-FRD and goes out unconverted.
+        out.velocity_frame = VehicleOdometry.VELOCITY_FRAME_BODY_FRD
         v = msg.twist.twist.linear
-        out.velocity[0], out.velocity[1], out.velocity[2] = _enu_to_ned(v.x, v.y, v.z)
+        out.velocity[0], out.velocity[1], out.velocity[2] = float(v.x), float(v.y), float(v.z)
 
         # Already FRD-native (unconverted IMU input, see class docstring).
         av = msg.twist.twist.angular
@@ -146,7 +153,31 @@ class VioPx4Bridge(Node):
         out.velocity_variance[1] = float(tcov[7])
         out.velocity_variance[2] = float(tcov[14])
 
-        out.reset_counter = 0
+        # Only a *restart* of OpenVINS (a gap in the stream) re-origins the frame, so only then
+        # bump reset_counter and let EKF2 reset onto the new frame. A position jump with no gap
+        # means OpenVINS has diverged: stop forwarding until it is restarted, rather than
+        # resetting EKF2 onto garbage over and over.
+        t_s = out.timestamp_sample * 1e-6
+        pos = (out.position[0], out.position[1], out.position[2])
+        if self._last_odom is not None:
+            dt = t_s - self._last_odom[0]
+            jump = sum((a - b) ** 2 for a, b in zip(pos, self._last_odom[1])) ** 0.5
+            if dt > 0.5 or dt < 0.0:
+                self._reset_counter = (self._reset_counter + 1) % 256
+                self._diverged = False
+                self.get_logger().warn(
+                    f'VIO restarted (gap {dt:.2f} s): reset_counter -> {self._reset_counter}'
+                )
+            elif jump > 1.0 and not self._diverged:
+                self._diverged = True
+                self.get_logger().error(
+                    f'VIO diverged (jump {jump:.2f} m in {dt:.3f} s): no longer forwarding to PX4 '
+                    'until OpenVINS is restarted'
+                )
+        self._last_odom = (t_s, pos)
+        if self._diverged:
+            return
+        out.reset_counter = self._reset_counter
         out.quality = 0  # OpenVINS reports no normalized quality metric; PX4 treats 0 as "unknown"
 
         self.odom_pub.publish(out)

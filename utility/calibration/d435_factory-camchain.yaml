@@ -1,0 +1,23 @@
+# D435 (S/N 233622078798) infra1/infra2 at 640x480, factory calibration from /d435i/infra*/camera_info.
+# Streams are already rectified by the camera: zero distortion, identical K, pure 49.9 mm baseline.
+# Used instead of a Kalibr camera-only fit (that fit diverged: small target, 50/430 views).
+cam0:
+  camera_model: pinhole
+  intrinsics: [388.7659912109375, 388.7659912109375, 324.0406188964844, 238.41015625]
+  distortion_model: radtan
+  distortion_coeffs: [0.0, 0.0, 0.0, 0.0]
+  resolution: [640, 480]
+  rostopic: /d435i/infra1/image_rect_raw
+cam1:
+  camera_model: pinhole
+  intrinsics: [388.7659912109375, 388.7659912109375, 324.0406188964844, 238.41015625]
+  distortion_model: radtan
+  distortion_coeffs: [0.0, 0.0, 0.0, 0.0]
+  resolution: [640, 480]
+  rostopic: /d435i/infra2/image_rect_raw
+  # p_cam1 = T_cn_cnm1 * p_cam0 ; infra2 sits 49.9 mm to the right (+x) of infra1
+  T_cn_cnm1:
+  - [1.0, 0.0, 0.0, -0.04989868]
+  - [0.0, 1.0, 0.0, 0.0]
+  - [0.0, 0.0, 1.0, 0.0]
+  - [0.0, 0.0, 0.0, 1.0]

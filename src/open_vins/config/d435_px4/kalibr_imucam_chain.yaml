@@ -1,0 +1,33 @@
+%YAML:1.0
+# D435 infra1/infra2 (factory-rectified, 640x480) <-> Pixhawk 6C IMU (/d435i/imu, FRD).
+# Intrinsics + baseline: D435 factory calibration (camera_info). Extrinsics + time offset:
+# Kalibr kalibr_calibrate_imu_camera 2026-12-26 (cam_imu_15hz.bag, reproj 0.56/0.59 px).
+# Small 6x6 target (2.2 cm tags) -> translation is the weakest part; OpenVINS refines it online.
+cam0:
+  T_imu_cam: # rotation from camera to IMU R_CtoI, position of camera in IMU p_CinI
+    - [-0.05724786018419098, -0.16723020600366706, 0.9842544085267302, 0.04346276]
+    - [0.9983340326863792, -0.016699097315177658, 0.055229515016981146, -0.01411416]
+    - [0.007200116977108151, 0.9857764444075697, 0.1679075935349163, 0.00177491]
+    - [0.0, 0.0, 0.0, 1.0]
+  cam_overlaps: [1]
+  camera_model: pinhole
+  distortion_coeffs: [0.0, 0.0, 0.0, 0.0]
+  distortion_model: radtan
+  intrinsics: [388.7659912109375, 388.7659912109375, 324.0406188964844, 238.41015625]
+  resolution: [640, 480]
+  rostopic: /d435i/infra1/image_rect_raw
+  timeshift_cam_imu: 0.0010202195958139645
+cam1:
+  T_imu_cam: # rotation from camera to IMU R_CtoI, position of camera in IMU p_CinI
+    - [-0.05724786018419098, -0.16723020600366706, 0.9842544085267302, 0.04060616]
+    - [0.9983340326863792, -0.016699097315177658, 0.055229515016981146, 0.03570139]
+    - [0.007200116977108151, 0.9857764444075697, 0.1679075935349163, 0.00213419]
+    - [0.0, 0.0, 0.0, 1.0]
+  cam_overlaps: [0]
+  camera_model: pinhole
+  distortion_coeffs: [0.0, 0.0, 0.0, 0.0]
+  distortion_model: radtan
+  intrinsics: [388.7659912109375, 388.7659912109375, 324.0406188964844, 238.41015625]
+  resolution: [640, 480]
+  rostopic: /d435i/infra2/image_rect_raw
+  timeshift_cam_imu: 0.0010202195958139645
